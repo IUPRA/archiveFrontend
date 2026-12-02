@@ -24,3 +24,11 @@ credentials
 node_modules/
 *.log
 npm-debug.log*
+
+# Deploy-time AWS identifiers for backend/ - kept out of this public repo
+backend/**/params.json
+backend/**/packaged.yaml
+__pycache__/
+
+# Local Claude Code state
+.claude/
