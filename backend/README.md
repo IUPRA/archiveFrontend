@@ -37,7 +37,7 @@ aws cloudformation deploy \
   --parameter-overrides file://params.json
 ```
 
-`InferenceProfileId` defaults to Claude Haiku 4.5. To change the model,
+`InferenceProfileId` defaults to Amazon Nova Lite (no use case form needed, unlike Anthropic models). To change the model,
 override it and `FoundationModelId` together.
 
 ### One-time API settings (not owned by the stack)
@@ -67,3 +67,6 @@ origin the site is served from, not just the new one.
 - **Census questions answer poorly.** Vector search over CSV rows rarely
   surfaces the census files; counting questions need a structured query, not RAG.
 - **No page numbers.** Sources are whole-book `.txt` files.
+
+`aws cloudformation deploy` reuses a parameter's previous value when it is
+omitted, so keep both model parameters in `params.json` when switching.

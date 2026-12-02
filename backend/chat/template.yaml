@@ -16,11 +16,11 @@ Parameters:
     Description: Bedrock Knowledge Base id
   InferenceProfileId:
     Type: String
-    Default: us.anthropic.claude-haiku-4-5-20251001-v1:0
+    Default: us.amazon.nova-lite-v1:0
     Description: Cross-region inference profile used to generate answers
   FoundationModelId:
     Type: String
-    Default: anthropic.claude-haiku-4-5-20251001-v1:0
+    Default: amazon.nova-lite-v1:0
     Description: Model behind the inference profile, for the IAM grant
   CatalogTableName:
     Type: String

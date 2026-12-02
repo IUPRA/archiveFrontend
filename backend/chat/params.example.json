@@ -1,5 +1,7 @@
 [
   "HttpApiId=YOUR_HTTP_API_ID",
   "KnowledgeBaseId=YOUR_KNOWLEDGE_BASE_ID",
-  "CatalogTableName=YOUR_CATALOG_TABLE"
+  "CatalogTableName=YOUR_CATALOG_TABLE",
+  "InferenceProfileId=us.amazon.nova-lite-v1:0",
+  "FoundationModelId=amazon.nova-lite-v1:0"
 ]
