@@ -1,0 +1,5 @@
+[
+  "HttpApiId=YOUR_HTTP_API_ID",
+  "KnowledgeBaseId=YOUR_KNOWLEDGE_BASE_ID",
+  "CatalogTableName=YOUR_CATALOG_TABLE"
+]

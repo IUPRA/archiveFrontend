@@ -1,0 +1,131 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Ask the Archive - POST /chat on the existing public HTTP API, backed by a
+  Lambda that runs Bedrock Knowledge Base RetrieveAndGenerate.
+
+# This file is in a public repository. Every account-specific value is a
+# parameter, supplied at deploy time from a local, gitignored params.json.
+# See backend/README.md.
+
+Parameters:
+  HttpApiId:
+    Type: String
+    Description: Id of the existing API Gateway HTTP API the site already calls
+  KnowledgeBaseId:
+    Type: String
+    Description: Bedrock Knowledge Base id
+  InferenceProfileId:
+    Type: String
+    Default: us.anthropic.claude-haiku-4-5-20251001-v1:0
+    Description: Cross-region inference profile used to generate answers
+  FoundationModelId:
+    Type: String
+    Default: anthropic.claude-haiku-4-5-20251001-v1:0
+    Description: Model behind the inference profile, for the IAM grant
+  CatalogTableName:
+    Type: String
+    Description: DynamoDB catalog table, read for source titles
+
+Resources:
+  ChatRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: Execution role for the archive chat Lambda - KB query and catalog title reads only
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { "aws:SourceAccount": !Ref AWS::AccountId }
+      Policies:
+        - PolicyName: chat-access
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Logs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub "${ChatLogGroup.Arn}:*"
+              # RetrieveAndGenerate supports no resource-level scoping; the
+              # Retrieve and InvokeModel grants below are what bound it.
+              - Sid: RagEntry
+                Effect: Allow
+                Action: bedrock:RetrieveAndGenerate
+                Resource: "*"
+              - Sid: KnowledgeBase
+                Effect: Allow
+                Action: bedrock:Retrieve
+                Resource: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:knowledge-base/${KnowledgeBaseId}"
+              # A US cross-region profile may route to any of these regions,
+              # so the model grant has to cover each of them.
+              - Sid: Generate
+                Effect: Allow
+                Action: [bedrock:InvokeModel, bedrock:GetInferenceProfile]
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${InferenceProfileId}"
+                  - !Sub "arn:${AWS::Partition}:bedrock:us-east-1::foundation-model/${FoundationModelId}"
+                  - !Sub "arn:${AWS::Partition}:bedrock:us-east-2::foundation-model/${FoundationModelId}"
+                  - !Sub "arn:${AWS::Partition}:bedrock:us-west-2::foundation-model/${FoundationModelId}"
+              - Sid: Titles
+                Effect: Allow
+                Action: dynamodb:BatchGetItem
+                Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${CatalogTableName}"
+
+  ChatLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/irp-chat
+      RetentionInDays: 30
+
+  ChatFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: irp-chat
+      Description: Ask the Archive - Bedrock KB RetrieveAndGenerate behind POST /chat
+      Runtime: python3.13
+      Architectures: [arm64]
+      Handler: handler.lambda_handler
+      Code: ./src
+      Role: !GetAtt ChatRole.Arn
+      Timeout: 28
+      MemorySize: 256
+      LoggingConfig:
+        LogGroup: !Ref ChatLogGroup
+      Environment:
+        Variables:
+          KB_ID: !Ref KnowledgeBaseId
+          MODEL_ARN: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${InferenceProfileId}"
+          CATALOG_TABLE: !Ref CatalogTableName
+          NUM_RESULTS: "6"
+
+  ChatIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApiId
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt ChatFunction.Arn
+      PayloadFormatVersion: "2.0"
+      TimeoutInMillis: 29000
+
+  ChatRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApiId
+      RouteKey: POST /chat
+      Target: !Sub "integrations/${ChatIntegration}"
+
+  ChatInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ChatFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApiId}/*/POST/chat"
+
+Outputs:
+  FunctionName:
+    Value: !Ref ChatFunction
+  RouteId:
+    Value: !Ref ChatRoute

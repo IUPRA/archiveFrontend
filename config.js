@@ -187,30 +187,28 @@ function archivePdfUrl(it) {
 //
 // The RAG backend is a Bedrock Knowledge Base, which a browser cannot call:
 // Bedrock requires SigV4-signed requests, and no AWS credential belongs in a
-// page served to the public. So a Lambda sits in front of it and this is the
-// route the widget posts to.
+// page served to the public. So a Lambda sits in front of it (backend/chat/)
+// and this is the route the widget posts to.
 //
-// Until that route exists CHAT_MOCK stays true and chat.js answers from a
-// canned script, so the interface can be designed, reviewed and corrected
-// without waiting on the backend. Flipping this to false is the only change
-// needed on this side once /chat is live.
+// Set CHAT_MOCK to true to answer from chat.js's canned script instead of the
+// network, e.g. to work on the widget's layout without spending Bedrock calls.
 const CHAT_API_URL = `${API_BASE_URL}/chat`;
-const CHAT_MOCK = true;
+const CHAT_MOCK = false;
 
-// The contract, confirmed against the live knowledge base on 2026-10-08:
+// The contract (backend/chat/src/handler.py):
 //
 //   POST { question, sessionId? }
-//   ->   { answer, sessionId, sources: [ { documentId, title?, page? } ] }
+//   ->   200 { answer, sessionId, sources: [ { documentId, title, page } ] }
+//        400 bad input, 429 busy, 502 upstream failure
 //
 // `sessionId` comes back from Bedrock's RetrieveAndGenerate and carries the
 // conversation, so the widget stores it and returns it on the next turn rather
-// than resending the transcript.
+// than resending the transcript. An expired id simply starts a new thread.
 //
-// `sources` is derivable even though the knowledge base currently has no
-// metadata sidecars: a retrieved chunk's S3 URI is
-// archival-documents/{documentId}/... or datasets/{documentId}/..., and the
-// page number arrives as x-amz-bedrock-kb-document-page-number. The Lambda
-// should map those into this shape so the browser never parses S3 keys.
+// The Lambda derives each source's documentId from the cited chunk's S3 key
+// and looks its title up in the catalog, so the browser never parses S3 keys.
+// `page` is always null for now: the knowledge base indexes whole-book .txt
+// files, which carry no page numbers.
 
 // Opening prompts. Drawn from material actually in the collection, because a
 // blank box over an unfamiliar archive gives a visitor nothing to start from.
