@@ -71,7 +71,7 @@ Shared assets:
 - `chat.js` — chat widget, talks to `POST /chat`
 - `cite.js` — citation modal
 - `style.css` — all site styling
-- `images/` — static imagery committed to the repo
+- `*.jpg`, `*.jpeg`, `*.png`, `*.webp` — static imagery, kept at the repo root so pages reference them by bare filename
 
 ## Editing
 
