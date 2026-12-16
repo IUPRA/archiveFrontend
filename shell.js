@@ -46,7 +46,7 @@ function renderShell(activePage) {
     <div class="footer-col">
       <h4>Resources</h4>
       <ul>
-        <li><a href="archive.html">Census Data (1850–1950)</a></li>
+        <li><a href="archive.html#census">Census Data (1850–1950)</a></li>
         <li><a href="archive.html">Historical Texts</a></li>
       </ul>
     </div>

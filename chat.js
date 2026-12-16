@@ -27,6 +27,7 @@
     max: false,
     busy: false,
     sessionId: null,
+    thread: 0,          // bumped by reset(), so a late answer can be recognised
     messages: []        // { role: 'user' | 'bot', text, sources? }
   };
 
@@ -233,6 +234,8 @@
   function reset() {
     state.messages = [];
     state.sessionId = null;
+    state.thread++;
+    state.busy = false;
     save();
     render();
     el.input.focus();
@@ -311,10 +314,16 @@
     grow();
     render();
 
+    // An answer that lands after "New conversation" belongs to the old thread:
+    // drop it, or it would appear unprompted and restore the old sessionId.
+    var thread = state.thread;
+
     answer(question).then(function (res) {
+      if (thread !== state.thread) return;
       state.sessionId = res.sessionId || state.sessionId;
       state.messages.push({ role: 'bot', text: res.answer, sources: res.sources || [] });
     }).catch(function (err) {
+      if (thread !== state.thread) return;
       state.messages.push({
         role: 'bot',
         text: err && err.friendly
@@ -322,6 +331,7 @@
           : 'Something went wrong reaching the archive. Please try again in a moment.'
       });
     }).then(function () {
+      if (thread !== state.thread) return;
       state.busy = false;
       save();
       render();
