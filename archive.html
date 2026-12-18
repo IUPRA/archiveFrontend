@@ -261,8 +261,8 @@ document.getElementById('locationFilter')?.addEventListener('change', applyFilte
 // The one exception is clearing the box, which is a reset rather than a search:
 // it drops the semantic result set and returns to the full browse list.
 document.getElementById('searchInput')?.addEventListener('input', () => {
-  if (semanticResults && !document.getElementById('searchInput').value.trim()) {
-    semanticResults = null;
+  if (searchActive && !document.getElementById('searchInput').value.trim()) {
+    resetSearch();
     applyFilters();
   }
 });
@@ -329,9 +329,8 @@ function matchesFilters(d, f) {
   // means, and matched exactly rather than by substring.
   if (f.subjects.length && !f.subjects.some(t => d.subjects.includes(t))) return false;
 
-  // No text test here. The query box is a semantic search, run on submit by
-  // runSemanticSearch(), not a substring filter applied per keystroke. The
-  // sidebar narrows whatever set is on screen; it does not decide the set.
+  // No text test here: the sidebar narrows whatever set is on screen, and
+  // applyFilters() decides that set from the last submitted search.
   return true;
 }
 
@@ -356,6 +355,14 @@ function currentFilters() {
  */
 let semanticResults = null;
 
+// The local fallback: when a semantic search finds nothing or fails, the query
+// is matched as text against the browse list instead. Empty when not in use.
+let textQuery = '';
+let textNote = '';           // why the fallback is showing, for the count line
+
+let searchActive = false;    // a search is on screen or in flight
+let searchSeq = 0;           // identifies the latest search; older replies are dropped
+
 /** Records belonging in the Historical Documents tab: everything but datasets.
  *
  * The two tabs partition the collection on dcType, the same split GSI2 keys on
@@ -363,17 +370,24 @@ let semanticResults = null;
  * spreadsheets would also fill the Documents list, and the subject and location
  * facets would be dominated by "Census" and "Bastrop County, Texas". */
 function isDataset(d) {
-  return String(d.type).toLowerCase() === 'dataset';
+  // A record holding a spreadsheet is a dataset whatever its dcType says: the
+  // 1950 census is catalogued as "Text" and would otherwise miss its tab.
+  return String(d.type).toLowerCase() === 'dataset' || Boolean(d.datasetUrl);
 }
 
 function applyFilters() {
   const f = currentFilters();
-  const source = (semanticResults ?? documents).filter(d => !isDataset(d));
+  const source = (semanticResults ?? documents)
+    .filter(d => !isDataset(d))
+    .filter(d => !textQuery || matchesText(d, textQuery));
   const visible = source.filter(d => matchesFilters(d, f));
 
   document.getElementById('results').innerHTML = visible.map(renderCard).join('');
+  const es = visible.length !== 1 ? 'es' : '';
   document.getElementById('resultsCount').textContent = semanticResults
-    ? `${visible.length} semantic match${visible.length !== 1 ? 'es' : ''}`
+    ? `${visible.length} semantic match${es}`
+    : textQuery
+    ? `${visible.length} text match${es} (${textNote})`
     : `${visible.length} document${visible.length !== 1 ? 's' : ''}`;
   document.getElementById('noResults').style.display = visible.length ? 'none' : '';
 }
@@ -389,19 +403,25 @@ async function runSemanticSearch() {
   const q = (box?.value || '').trim();
 
   if (!q) {
-    semanticResults = null;
+    resetSearch();
     applyFilters();
     return;
   }
 
-  const count = document.getElementById('resultsCount');
-  count.textContent = 'Searching…';
+  // Results render in the documents panel, so a search from the census tab
+  // would otherwise appear to do nothing.
+  switchTab('docs');
+
+  searchActive = true;
+  const seq = ++searchSeq;
+  document.getElementById('resultsCount').textContent = 'Searching…';
 
   try {
     const url = `${API_BASE_URL}/search?q=${encodeURIComponent(q)}&scope=documents&limit=20`;
     const res = await fetch(url);
     if (!res.ok) throw new Error(`The search API returned HTTP ${res.status} ${res.statusText}.`);
     const body = await res.json();
+    if (seq !== searchSeq) return;  // superseded by a newer search or a reset
 
     // The score is kept on the record but deliberately not rendered: the API
     // has already dropped anything below its relevance floor, so a visible
@@ -410,38 +430,66 @@ async function runSemanticSearch() {
     const hits = body.items ?? [];
 
     // Nothing above the relevance floor is NOT the same as nothing to show.
-    // The browser already holds every document, so fall back to the local
-    // substring filter rather than rendering an empty page -- otherwise a
-    // visitor typing a title that is sitting in the list in front of them
-    // gets "0 matches". The error path below has always done this; an empty
-    // result set needs it just as much, and hits it far more often.
+    // The browser already holds every document, so fall back to a local text
+    // match rather than rendering an empty page.
     if (!hits.length) {
-      semanticResults = null;
-      applyFilters();
-      const n = document.querySelectorAll('#results .result-card').length;
-      count.textContent = n
-        ? `${n} text match${n !== 1 ? 'es' : ''} (no semantic matches)`
-        : 'No matches';
+      showTextMatches(q, 'no semantic matches');
       return;
     }
 
-    semanticResults = hits.map(it => ({
-      ...normalizeDocument(it),
-      score: it.score ?? null,
-    }));
+    semanticResults = hits.map(normalizeHit);
+    textQuery = '';
     applyFilters();
   } catch (err) {
+    if (seq !== searchSeq) return;
     console.error('GET /search failed:', err);
-    // Fall back to the local substring filter rather than showing nothing:
-    // a degraded search still beats an empty page.
-    semanticResults = null;
-    applyFilters();
-    count.textContent += ' (semantic search unavailable, showing text matches)';
+    // A degraded search still beats an empty page.
+    showTextMatches(q, 'semantic search unavailable');
   }
 }
 
-function clearFilters() {
+/** Normalise a /search hit, filling in what that response leaves out.
+ *
+ * Hits carry no publisher (needed to cite) and no s3DatasetKey (needed by
+ * isDataset), so the browse record wins where the browser holds one. */
+function normalizeHit(it) {
+  const hit = normalizeDocument(it);
+  const known = documents.find(d => d.documentId === hit.documentId);
+  return {
+    ...hit,
+    ...known,
+    thumbnailUrl: hit.thumbnailUrl ?? known?.thumbnailUrl ?? null,
+    page:         hit.page,
+    alsoOnPages:  hit.alsoOnPages,
+    matchSource:  hit.matchSource,
+    score:        it.score ?? null,
+  };
+}
+
+function showTextMatches(q, note) {
   semanticResults = null;
+  textQuery = q;
+  textNote = note;
+  applyFilters();
+}
+
+/** Forget the current search, including one still in flight. */
+function resetSearch() {
+  searchSeq++;
+  searchActive = false;
+  semanticResults = null;
+  textQuery = '';
+}
+
+/** Does every word of the query appear somewhere in the record's metadata? */
+function matchesText(d, q) {
+  const haystack = [d.title, d.description, d.publisher, d.dateDisplay,
+                    ...d.creators, ...d.subjects, ...d.locations].join(' ').toLowerCase();
+  return q.toLowerCase().split(/\s+/).every(word => haystack.includes(word));
+}
+
+function clearFilters() {
+  resetSearch();
   if (yearSlider) { yearSlider.value = yearSlider.max; yearLabel.textContent = yearSlider.max; }
   document.getElementById('locationFilter').value = '';
   document.getElementById('searchInput').value = '';

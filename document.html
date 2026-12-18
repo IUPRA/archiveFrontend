@@ -360,6 +360,9 @@ const RIGHTS_LABELS = {
   'CNE':        'Copyright Not Evaluated',
 };
 
+/** Creative Commons' two public-domain URIs: CC0 (/zero/) and the PD Mark (/mark/). */
+const CC_PUBLIC_DOMAIN = /creativecommons\.org\/publicdomain\/(zero|mark)\//i;
+
 /** Split a rightsstatements.org URI down to its vocabulary code. */
 function rightsCode(rights) {
   const m = /rightsstatements\.org\/vocab\/([A-Za-z-]+)/.exec(rights);
@@ -370,6 +373,9 @@ function rightsCode(rights) {
 function rightsLabel(rights) {
   const code = rightsCode(rights);
   if (code) return RIGHTS_LABELS[code] ?? code;
+  if (CC_PUBLIC_DOMAIN.test(rights)) {
+    return /\/zero\//i.test(rights) ? 'CC0 — Public Domain Dedication' : 'Public Domain Mark';
+  }
   return rights;
 }
 
@@ -377,7 +383,7 @@ function rightsLabel(rights) {
 function isOpen(rights) {
   const code = rightsCode(rights);
   if (code) return code.startsWith('NoC');
-  return /public domain|no known copyright|cc0/i.test(rights);
+  return CC_PUBLIC_DOMAIN.test(rights) || /public domain|no known copyright|cc0/i.test(rights);
 }
 
 /** The prose shown under Terms of Use, keyed off dcRights. */
